@@ -1,6 +1,6 @@
 [build]
   base    = "app"
-  command = "npm install && npm run build"
+  command = "npm install --include=dev && npm run build"
   publish = "dist/public"
   functions = "../netlify/functions"
 
