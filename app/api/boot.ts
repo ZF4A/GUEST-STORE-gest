@@ -50,6 +50,9 @@ app.post("/api/upload", async (c) => {
   }
 });
 
+// ── Ping (no DB) ──────────────────────────────────────────────────────────
+app.get("/api/ping", (c) => c.json({ ok: true, ts: Date.now() }));
+
 // ── Health check ──────────────────────────────────────────────────────────
 app.get("/api/health", async (c) => {
   try {
