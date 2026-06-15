@@ -56,17 +56,15 @@ app.get("/api/ping", (c) => c.json({ ok: true, ts: Date.now() }));
 // ── Health check ──────────────────────────────────────────────────────────
 app.get("/api/health", async (c) => {
   try {
-    const { getDb } = await import("./queries/connection") as any;
-    const db = getDb();
-    const r1 = await db.execute("SELECT 1 as ok");
-    const r2 = await db.execute("SELECT count(*)::int as cnt FROM employees");
-    return c.json({ ok: true, r1, r2 });
+    const { getSB } = await import("./queries/connection") as any;
+    const sb = getSB();
+    const { data, error } = await sb.from("employees").select("*", { count: "exact", head: true });
+    if (error) throw new Error(error.message);
+    return c.json({ ok: true, transport: "supabase-http" });
   } catch (err: any) {
     return c.json({
       ok: false,
       error: err?.message ?? String(err),
-      cause: err?.cause?.message ?? null,
-      code: err?.code ?? null,
     }, 500);
   }
 });

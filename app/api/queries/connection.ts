@@ -1,22 +1,22 @@
-import { env } from "../lib/env";
-import * as schema from "@db/schema";
-import postgres from "postgres";
-import { drizzle } from "drizzle-orm/postgres-js";
+import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
-let _db: ReturnType<typeof drizzle> | null = null;
+let _sb: SupabaseClient | null = null;
 
-export function getDb() {
-  if (_db) return _db;
+export function getSB(): SupabaseClient {
+  if (_sb) return _sb;
 
-  const url = env.databaseUrl;
-  const m = url.match(/^postgre(?:s|sql):\/\/([^:@]+):([^@]+)@([^:/]+):(\d+)\/(.+)$/);
-  if (!m) throw new Error(`Invalid DATABASE_URL: ${url.slice(0, 30)}...`);
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-  const [, username, rawPassword, host, port, database] = m;
-  const password = process.env.DB_PASSWORD
-    ?? (() => { try { return decodeURIComponent(rawPassword); } catch { return rawPassword; } })();
+  if (!url || !key) {
+    throw new Error("Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY");
+  }
 
-  const client = postgres({ host, port: Number(port), database, username, password, prepare: false, ssl: "require", max: 3 });
-  _db = drizzle(client, { schema });
-  return _db;
+  _sb = createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  return _sb;
 }
+
+export const getDb = getSB;

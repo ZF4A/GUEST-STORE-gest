@@ -1,92 +1,60 @@
 import { z } from "zod";
 import { createRouter, authedQuery, adminQuery } from "./middleware";
-import { getDb } from "./queries/connection";
-import { products, inventory, categories, saleItems, productVariants, variantInventory } from "@db/schema";
-import { eq, like, and, desc, count, inArray } from "drizzle-orm";
+import { getSB } from "./queries/connection";
 import { logAction } from "./queries/audit";
 
 export const productRouter = createRouter({
   list: authedQuery
-    .input(
-      z.object({
-        page: z.number().default(1),
-        limit: z.number().default(20),
-        search: z.string().optional(),
-        categoryId: z.number().optional(),
-      })
-    )
+    .input(z.object({
+      page: z.number().default(1),
+      limit: z.number().default(20),
+      search: z.string().optional(),
+      categoryId: z.number().optional(),
+    }))
     .query(async ({ input }) => {
-      const db = getDb();
+      const sb = getSB();
       const offset = (input.page - 1) * input.limit;
 
-      const conditions = [];
-      if (input.search) {
-        conditions.push(like(products.name, `%${input.search}%`));
-      }
-      if (input.categoryId) {
-        conditions.push(eq(products.categoryId, input.categoryId));
-      }
+      let query = sb.from("products").select("*", { count: "exact" }) as any;
+      if (input.search) query = query.ilike("name", `%${input.search}%`);
+      if (input.categoryId) query = query.eq("category_id", input.categoryId);
+      const { data: items, count: total } = await query
+        .order("created_at", { ascending: false })
+        .range(offset, offset + input.limit - 1);
 
-      const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+      const { data: cats } = await sb.from("categories").select("id, name");
+      const catMap: Record<number, string> = {};
+      for (const c of cats ?? []) catMap[c.id] = c.name;
 
-      const items = await db
-        .select({
-          id: products.id,
-          name: products.name,
-          categoryId: products.categoryId,
-          categoryName: categories.name,
-          price: products.price,
-          imageUrl: products.imageUrl,
-          createdAt: products.createdAt,
-        })
-        .from(products)
-        .leftJoin(categories, eq(products.categoryId, categories.id))
-        .where(whereClause)
-        .orderBy(desc(products.createdAt))
-        .limit(input.limit)
-        .offset(offset);
-
-      const totalResult = await db
-        .select({ count: count() })
-        .from(products)
-        .where(whereClause);
-      const total = totalResult[0]?.count ?? 0;
-
-      // Get inventory + variants for each product
       const itemsWithStock = [];
-      for (const item of items) {
-        const stock = await db
-          .select()
-          .from(inventory)
-          .where(eq(inventory.productId, item.id));
-
-        const variants = await db
-          .select()
-          .from(productVariants)
-          .where(eq(productVariants.productId, item.id))
-          .orderBy(productVariants.createdAt);
+      for (const item of items ?? []) {
+        const { data: stock } = await sb.from("inventory").select("*").eq("product_id", item.id);
+        const { data: variants } = await sb.from("product_variants").select("*").eq("product_id", item.id).order("created_at");
 
         const variantData = [];
-        for (const v of variants) {
-          const vStock = await db
-            .select()
-            .from(variantInventory)
-            .where(eq(variantInventory.variantId, v.id));
+        for (const v of variants ?? []) {
+          const { data: vStock } = await sb.from("variant_inventory").select("*").eq("variant_id", v.id);
           variantData.push({
             id: v.id,
-            colorName: v.colorName,
-            colorHex: v.colorHex,
-            yaoundeQty: vStock.find((s) => s.storeId === 1)?.quantity ?? 0,
-            kribiQty: vStock.find((s) => s.storeId === 2)?.quantity ?? 0,
-            totalQty: vStock.reduce((s, r) => s + r.quantity, 0),
+            colorName: v.color_name,
+            colorHex: v.color_hex,
+            yaoundeQty: (vStock ?? []).find((s: any) => s.store_id === 1)?.quantity ?? 0,
+            kribiQty: (vStock ?? []).find((s: any) => s.store_id === 2)?.quantity ?? 0,
+            totalQty: (vStock ?? []).reduce((s: number, r: any) => s + r.quantity, 0),
           });
         }
 
-        const yaoundeQty = stock.find((s) => s.storeId === 1)?.quantity ?? 0;
-        const kribiQty = stock.find((s) => s.storeId === 2)?.quantity ?? 0;
+        const yaoundeQty = (stock ?? []).find((s: any) => s.store_id === 1)?.quantity ?? 0;
+        const kribiQty = (stock ?? []).find((s: any) => s.store_id === 2)?.quantity ?? 0;
 
         itemsWithStock.push({
-          ...item,
+          id: item.id,
+          name: item.name,
+          categoryId: item.category_id,
+          categoryName: catMap[item.category_id] ?? null,
+          price: item.price,
+          imageUrl: item.image_url,
+          createdAt: item.created_at,
           yaoundeQty,
           kribiQty,
           totalQty: yaoundeQty + kribiQty,
@@ -96,75 +64,59 @@ export const productRouter = createRouter({
 
       return {
         items: itemsWithStock,
-        total,
+        total: total ?? 0,
         page: input.page,
-        totalPages: Math.ceil(total / input.limit),
+        totalPages: Math.ceil((total ?? 0) / input.limit),
       };
     }),
 
   getById: authedQuery
     .input(z.object({ id: z.number() }))
     .query(async ({ input }) => {
-      const db = getDb();
-      const product = await db
-        .select()
-        .from(products)
-        .leftJoin(categories, eq(products.categoryId, categories.id))
-        .where(eq(products.id, input.id))
-        .limit(1);
+      const sb = getSB();
+      const { data: product } = await sb.from("products").select("*").eq("id", input.id).maybeSingle();
+      if (!product) return null;
 
-      if (product.length === 0) return null;
-
-      const stock = await db
-        .select()
-        .from(inventory)
-        .where(eq(inventory.productId, input.id));
+      const { data: cat } = await sb.from("categories").select("name").eq("id", product.category_id).maybeSingle();
+      const { data: stock } = await sb.from("inventory").select("*").eq("product_id", input.id);
 
       return {
-        ...product[0].products,
-        categoryName: product[0].categories?.name,
-        yaoundeQty: stock.find((s) => s.storeId === 1)?.quantity ?? 0,
-        kribiQty: stock.find((s) => s.storeId === 2)?.quantity ?? 0,
+        id: product.id,
+        name: product.name,
+        categoryId: product.category_id,
+        categoryName: cat?.name ?? null,
+        price: product.price,
+        imageUrl: product.image_url,
+        createdAt: product.created_at,
+        updatedAt: product.updated_at,
+        yaoundeQty: (stock ?? []).find((s: any) => s.store_id === 1)?.quantity ?? 0,
+        kribiQty: (stock ?? []).find((s: any) => s.store_id === 2)?.quantity ?? 0,
       };
     }),
 
   create: adminQuery
-    .input(
-      z.object({
-        name: z.string().min(1).max(255),
-        categoryId: z.number(),
-        price: z.number().min(0),
-        imageUrl: z.string().optional(),
-        yaoundeStock: z.number().default(0),
-        kribiStock: z.number().default(0),
-      })
-    )
+    .input(z.object({
+      name: z.string().min(1).max(255),
+      categoryId: z.number(),
+      price: z.number().min(0),
+      imageUrl: z.string().optional(),
+      yaoundeStock: z.number().default(0),
+      kribiStock: z.number().default(0),
+    }))
     .mutation(async ({ ctx, input }) => {
-      const db = getDb();
+      const sb = getSB();
+      const { data: product } = await sb
+        .from("products")
+        .insert({ name: input.name, category_id: input.categoryId, price: input.price, image_url: input.imageUrl ?? null })
+        .select("*")
+        .single();
 
-      const result = await db
-        .insert(products)
-        .values({
-          name: input.name,
-          categoryId: input.categoryId,
-          price: input.price,
-          imageUrl: input.imageUrl,
-        })
-        .returning({ id: products.id });
+      if (!product) throw new Error("Failed to create product");
 
-      const productId = result[0].id;
-
-      // Create inventory for both stores
-      await db.insert(inventory).values([
-        { productId, storeId: 1, quantity: input.yaoundeStock },
-        { productId, storeId: 2, quantity: input.kribiStock },
+      await sb.from("inventory").insert([
+        { product_id: product.id, store_id: 1, quantity: input.yaoundeStock },
+        { product_id: product.id, store_id: 2, quantity: input.kribiStock },
       ]);
-
-      const newProduct = await db
-        .select()
-        .from(products)
-        .where(eq(products.id, productId))
-        .limit(1);
 
       await logAction({
         actorId: ctx.employee.id,
@@ -174,71 +126,86 @@ export const productRouter = createRouter({
         description: `Product "${input.name}" created`,
       });
 
-      return newProduct[0];
+      return {
+        id: product.id,
+        name: product.name,
+        categoryId: product.category_id,
+        price: product.price,
+        imageUrl: product.image_url,
+        createdAt: product.created_at,
+        updatedAt: product.updated_at,
+      };
     }),
 
   update: adminQuery
-    .input(
-      z.object({
-        id: z.number(),
-        name: z.string().min(1).optional(),
-        categoryId: z.number().optional(),
-        price: z.number().min(0).optional(),
-        imageUrl: z.string().optional(),
-      })
-    )
+    .input(z.object({
+      id: z.number(),
+      name: z.string().min(1).optional(),
+      categoryId: z.number().optional(),
+      price: z.number().min(0).optional(),
+      imageUrl: z.string().optional(),
+    }))
     .mutation(async ({ ctx, input }) => {
-      const db = getDb();
-      const { id, ...updateData } = input;
+      const sb = getSB();
+      const { id, name, categoryId, price, imageUrl } = input;
+      const updateData: Record<string, unknown> = {};
+      if (name !== undefined) updateData.name = name;
+      if (categoryId !== undefined) updateData.category_id = categoryId;
+      if (price !== undefined) updateData.price = price;
+      if (imageUrl !== undefined) updateData.image_url = imageUrl;
 
-      await db.update(products).set(updateData).where(eq(products.id, id));
-
-      const updated = await db.select().from(products).where(eq(products.id, id)).limit(1);
+      const { data: updated } = await sb.from("products").update(updateData).eq("id", id).select("*").maybeSingle();
 
       await logAction({
         actorId: ctx.employee.id,
         actorName: ctx.employee.name,
         actorRole: ctx.employee.role,
         action: "PRODUCT_UPDATED",
-        description: `Product "${updated[0]?.name}" updated`,
+        description: `Product "${updated?.name}" updated`,
       });
 
-      return updated[0];
+      return updated ? {
+        id: updated.id,
+        name: updated.name,
+        categoryId: updated.category_id,
+        price: updated.price,
+        imageUrl: updated.image_url,
+        createdAt: updated.created_at,
+        updatedAt: updated.updated_at,
+      } : null;
     }),
 
   delete: adminQuery
     .input(z.object({ id: z.number() }))
     .mutation(async ({ ctx, input }) => {
-      const db = getDb();
+      const sb = getSB();
+      const { count: hasSales } = await sb
+        .from("sale_items")
+        .select("*", { count: "exact", head: true })
+        .eq("product_id", input.id);
 
-      const hasSales = await db
-        .select({ count: count() })
-        .from(saleItems)
-        .where(eq(saleItems.productId, input.id));
-
-      if ((hasSales[0]?.count ?? 0) > 0) {
+      if ((hasSales ?? 0) > 0) {
         throw new Error("Cannot delete product with existing sales");
       }
 
-      const product = await db.select().from(products).where(eq(products.id, input.id)).limit(1);
+      const { data: product } = await sb.from("products").select("name").eq("id", input.id).maybeSingle();
+      const { data: variants } = await sb.from("product_variants").select("id").eq("product_id", input.id);
 
-      // Delete variants and their inventory
-      const variants = await db.select({ id: productVariants.id }).from(productVariants).where(eq(productVariants.productId, input.id));
-      if (variants.length > 0) {
-        const variantIds = variants.map((v) => v.id);
-        await db.delete(variantInventory).where(inArray(variantInventory.variantId, variantIds));
-        await db.delete(productVariants).where(eq(productVariants.productId, input.id));
+      if (variants && variants.length > 0) {
+        const variantIds = variants.map((v: any) => v.id);
+        await sb.from("variant_inventory").delete().in("variant_id", variantIds);
+        await sb.from("product_variants").delete().eq("product_id", input.id);
       }
-      // Delete base inventory and product
-      await db.delete(inventory).where(eq(inventory.productId, input.id));
-      await db.delete(products).where(eq(products.id, input.id));
+
+      await sb.from("inventory").delete().eq("product_id", input.id);
+      await sb.from("products").delete().eq("id", input.id);
 
       await logAction({
         actorId: ctx.employee.id,
         actorName: ctx.employee.name,
         actorRole: ctx.employee.role,
         action: "PRODUCT_DELETED",
-        description: `Product "${product[0]?.name}" deleted`,
+        description: `Product "${product?.name}" deleted`,
       });
 
       return { success: true };

@@ -1,59 +1,51 @@
 import { z } from "zod";
 import { createRouter, adminQuery } from "./middleware";
-import { getDb } from "./queries/connection";
-import { auditLogs, stores } from "@db/schema";
-import { eq, and, gte, lt, desc, count } from "drizzle-orm";
+import { getSB } from "./queries/connection";
 
 export const auditRouter = createRouter({
   list: adminQuery
-    .input(
-      z.object({
-        page: z.number().default(1),
-        limit: z.number().default(50),
-        action: z.string().optional(),
-        employeeId: z.number().optional(),
-        storeId: z.number().optional(),
-        startDate: z.date().optional(),
-        endDate: z.date().optional(),
-      })
-    )
+    .input(z.object({
+      page: z.number().default(1),
+      limit: z.number().default(50),
+      action: z.string().optional(),
+      employeeId: z.number().optional(),
+      storeId: z.number().optional(),
+      startDate: z.date().optional(),
+      endDate: z.date().optional(),
+    }))
     .query(async ({ input }) => {
-      const db = getDb();
+      const sb = getSB();
       const offset = (input.page - 1) * input.limit;
 
-      const conditions = [];
-      if (input.action) conditions.push(eq(auditLogs.action, input.action));
-      if (input.employeeId) conditions.push(eq(auditLogs.actorId, input.employeeId));
-      if (input.storeId) conditions.push(eq(auditLogs.storeId, input.storeId));
-      if (input.startDate) conditions.push(gte(auditLogs.createdAt, input.startDate));
-      if (input.endDate) conditions.push(lt(auditLogs.createdAt, input.endDate));
+      let query = sb.from("audit_logs").select("*", { count: "exact" }) as any;
+      if (input.action) query = query.eq("action", input.action);
+      if (input.employeeId) query = query.eq("actor_id", input.employeeId);
+      if (input.storeId) query = query.eq("store_id", input.storeId);
+      if (input.startDate) query = query.gte("created_at", input.startDate.toISOString());
+      if (input.endDate) query = query.lt("created_at", input.endDate.toISOString());
 
-      const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+      const { data: logsData, count: total } = await query
+        .order("created_at", { ascending: false })
+        .range(offset, offset + input.limit - 1);
 
-      const items = await db
-        .select({
-          id: auditLogs.id,
-          actorId: auditLogs.actorId,
-          actorName: auditLogs.actorName,
-          actorRole: auditLogs.actorRole,
-          action: auditLogs.action,
-          description: auditLogs.description,
-          storeName: stores.name,
-          createdAt: auditLogs.createdAt,
-        })
-        .from(auditLogs)
-        .leftJoin(stores, eq(auditLogs.storeId, stores.id))
-        .where(whereClause)
-        .orderBy(desc(auditLogs.createdAt))
-        .limit(input.limit)
-        .offset(offset);
+      const storeIds = [...new Set((logsData ?? []).filter((l: any) => l.store_id).map((l: any) => l.store_id))];
+      const { data: stores } = storeIds.length > 0
+        ? await sb.from("stores").select("id, name").in("id", storeIds)
+        : { data: [] };
+      const storeMap: Record<number, string> = {};
+      for (const s of stores ?? []) storeMap[s.id] = s.name;
 
-      const totalResult = await db
-        .select({ count: count() })
-        .from(auditLogs)
-        .where(whereClause);
-      const total = totalResult[0]?.count ?? 0;
+      const items = (logsData ?? []).map((l: any) => ({
+        id: l.id,
+        actorId: l.actor_id,
+        actorName: l.actor_name,
+        actorRole: l.actor_role,
+        action: l.action,
+        description: l.description,
+        storeName: l.store_id ? (storeMap[l.store_id] ?? null) : null,
+        createdAt: l.created_at,
+      }));
 
-      return { items, total, page: input.page, totalPages: Math.ceil(total / input.limit) };
+      return { items, total: total ?? 0, page: input.page, totalPages: Math.ceil((total ?? 0) / input.limit) };
     }),
 });

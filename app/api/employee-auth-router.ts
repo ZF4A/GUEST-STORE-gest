@@ -1,140 +1,114 @@
 import { z } from "zod";
 import { compare, hash } from "bcryptjs";
 import { createRouter, publicQuery, authedQuery } from "./middleware";
-import { getDb } from "./queries/connection";
-import { employees } from "@db/schema";
-import { eq } from "drizzle-orm";
+import { getSB } from "./queries/connection";
 import { signToken } from "./lib/jwt";
 import { TRPCError } from "@trpc/server";
 import { logAction } from "./queries/audit";
 
 export const employeeAuthRouter = createRouter({
   login: publicQuery
-    .input(
-      z.object({
-        email: z.string().email(),
-        password: z.string().min(1),
-      })
-    )
+    .input(z.object({ email: z.string().email(), password: z.string().min(1) }))
     .mutation(async ({ input }) => {
-      const db = getDb();
-      const emp = await db
-        .select()
-        .from(employees)
-        .where(eq(employees.email, input.email))
-        .limit(1);
+      const sb = getSB();
+      const { data, error } = await sb
+        .from("employees")
+        .select("*")
+        .eq("email", input.email)
+        .limit(1)
+        .maybeSingle();
 
-      if (emp.length === 0) {
-        throw new TRPCError({
-          code: "UNAUTHORIZED",
-          message: "Invalid credentials",
-        });
+      if (error || !data) {
+        throw new TRPCError({ code: "UNAUTHORIZED", message: "Invalid credentials" });
       }
 
-      const employee = emp[0];
-
-      if (!employee.isActive) {
-        throw new TRPCError({
-          code: "UNAUTHORIZED",
-          message: "Account deactivated",
-        });
+      if (!data.is_active) {
+        throw new TRPCError({ code: "UNAUTHORIZED", message: "Account deactivated" });
       }
 
-      const valid = await compare(input.password, employee.passwordHash);
+      const valid = await compare(input.password, data.password_hash);
       if (!valid) {
-        throw new TRPCError({
-          code: "UNAUTHORIZED",
-          message: "Invalid credentials",
-        });
+        throw new TRPCError({ code: "UNAUTHORIZED", message: "Invalid credentials" });
       }
 
       const token = await signToken({
-        id: employee.id,
-        employeeId: employee.employeeId,
-        email: employee.email,
-        role: employee.role,
+        id: data.id,
+        employeeId: data.employee_id,
+        email: data.email,
+        role: data.role,
       });
 
       await logAction({
-        actorId: employee.id,
-        actorName: employee.name,
-        actorRole: employee.role as "ADMIN" | "EMPLOYEE",
+        actorId: data.id,
+        actorName: data.name,
+        actorRole: data.role as "ADMIN" | "EMPLOYEE",
         action: "LOGIN",
-        description: `${employee.name} (${employee.employeeId}) logged in`,
-        storeId: employee.storeId ?? undefined,
+        description: `${data.name} (${data.employee_id}) logged in`,
+        storeId: data.store_id ?? undefined,
       });
 
       return {
         token,
         user: {
-          id: employee.id,
-          employeeId: employee.employeeId,
-          name: employee.name,
-          email: employee.email,
-          role: employee.role,
-          storeId: employee.storeId,
-          language: employee.language,
+          id: data.id,
+          employeeId: data.employee_id,
+          name: data.name,
+          email: data.email,
+          role: data.role,
+          storeId: data.store_id,
+          language: data.language,
         },
       };
     }),
 
   me: authedQuery.query(async ({ ctx }) => {
-    const db = getDb();
-    const emp = await db
-      .select()
-      .from(employees)
-      .where(eq(employees.id, ctx.employee.id))
-      .limit(1);
+    const sb = getSB();
+    const { data } = await sb
+      .from("employees")
+      .select("*")
+      .eq("id", ctx.employee.id)
+      .maybeSingle();
 
-    if (emp.length === 0) {
+    if (!data) {
       throw new TRPCError({ code: "NOT_FOUND", message: "User not found" });
     }
 
-    const e = emp[0];
     return {
-      id: e.id,
-      employeeId: e.employeeId,
-      name: e.name,
-      email: e.email,
-      role: e.role,
-      storeId: e.storeId,
-      language: e.language,
-      phone: e.phone,
+      id: data.id,
+      employeeId: data.employee_id,
+      name: data.name,
+      email: data.email,
+      role: data.role,
+      storeId: data.store_id,
+      language: data.language,
+      phone: data.phone,
     };
   }),
 
   changePassword: authedQuery
-    .input(
-      z.object({
-        currentPassword: z.string().min(1),
-        newPassword: z.string().min(8, "Password must be at least 8 characters"),
-      })
-    )
+    .input(z.object({
+      currentPassword: z.string().min(1),
+      newPassword: z.string().min(8, "Password must be at least 8 characters"),
+    }))
     .mutation(async ({ ctx, input }) => {
-      const db = getDb();
-      const emp = await db
-        .select()
-        .from(employees)
-        .where(eq(employees.id, ctx.employee.id))
-        .limit(1);
+      const sb = getSB();
+      const { data } = await sb
+        .from("employees")
+        .select("password_hash")
+        .eq("id", ctx.employee.id)
+        .maybeSingle();
 
-      if (emp.length === 0) {
+      if (!data) {
         throw new TRPCError({ code: "NOT_FOUND", message: "User not found" });
       }
 
-      const valid = await compare(input.currentPassword, emp[0].passwordHash);
+      const valid = await compare(input.currentPassword, data.password_hash);
       if (!valid) {
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: "Current password is incorrect",
-        });
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Current password is incorrect" });
       }
 
       const newHash = await hash(input.newPassword, 12);
-      await db
-        .update(employees)
-        .set({ passwordHash: newHash })
-        .where(eq(employees.id, ctx.employee.id));
+      await sb.from("employees").update({ password_hash: newHash }).eq("id", ctx.employee.id);
 
       await logAction({
         actorId: ctx.employee.id,
@@ -163,12 +137,8 @@ export const employeeAuthRouter = createRouter({
   updateLanguage: authedQuery
     .input(z.object({ language: z.enum(["EN", "FR"]) }))
     .mutation(async ({ ctx, input }) => {
-      const db = getDb();
-      await db
-        .update(employees)
-        .set({ language: input.language })
-        .where(eq(employees.id, ctx.employee.id));
-
+      const sb = getSB();
+      await sb.from("employees").update({ language: input.language }).eq("id", ctx.employee.id);
       return { success: true };
     }),
 });

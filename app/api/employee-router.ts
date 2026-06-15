@@ -1,9 +1,7 @@
 import { z } from "zod";
 import { hash } from "bcryptjs";
 import { createRouter, adminQuery } from "./middleware";
-import { getDb } from "./queries/connection";
-import { employees, stores, sales } from "@db/schema";
-import { eq, and, count, sql, desc } from "drizzle-orm";
+import { getSB } from "./queries/connection";
 import { logAction } from "./queries/audit";
 
 function generateEmployeeId(): string {
@@ -14,51 +12,36 @@ function generateEmployeeId(): string {
 
 export const employeeRouter = createRouter({
   list: adminQuery
-    .input(
-      z.object({
-        search: z.string().optional(),
-        storeId: z.number().optional(),
-      })
-    )
+    .input(z.object({
+      search: z.string().optional(),
+      storeId: z.number().optional(),
+    }))
     .query(async ({ input }) => {
-      const db = getDb();
+      const sb = getSB();
 
-      const conditions = [eq(employees.isActive, 1)];
-      if (input.search) {
-        conditions.push(
-          sql`${employees.name} LIKE ${`%${input.search}%`} OR ${employees.employeeId} LIKE ${`%${input.search}%`}`
-        );
-      }
-      if (input.storeId) {
-        conditions.push(eq(employees.storeId, input.storeId));
-      }
+      let query = (sb.from("employees").select("*") as any).eq("is_active", 1);
+      if (input.search) query = query.or(`name.ilike.%${input.search}%,employee_id.ilike.%${input.search}%`);
+      if (input.storeId) query = query.eq("store_id", input.storeId);
+      const { data: emps } = await query.order("created_at", { ascending: false });
 
-      const emps = await db
-        .select({
-          id: employees.id,
-          employeeId: employees.employeeId,
-          name: employees.name,
-          email: employees.email,
-          storeId: employees.storeId,
-          storeName: stores.name,
-          isActive: employees.isActive,
-          createdAt: employees.createdAt,
-        })
-        .from(employees)
-        .leftJoin(stores, eq(employees.storeId, stores.id))
-        .where(and(...conditions))
-        .orderBy(desc(employees.createdAt));
+      const { data: stores } = await sb.from("stores").select("id, name");
+      const storeMap: Record<number, string> = {};
+      for (const s of stores ?? []) storeMap[s.id] = s.name;
 
       const result = [];
-      for (const emp of emps) {
-        const salesCount = await db
-          .select({ count: count() })
-          .from(sales)
-          .where(eq(sales.employeeId, emp.id));
-
+      for (const emp of emps ?? []) {
+        const { count: salesCount } = await sb.from("sales")
+          .select("*", { count: "exact", head: true }).eq("employee_id", emp.id);
         result.push({
-          ...emp,
-          salesCount: salesCount[0]?.count ?? 0,
+          id: emp.id,
+          employeeId: emp.employee_id,
+          name: emp.name,
+          email: emp.email,
+          storeId: emp.store_id,
+          storeName: emp.store_id ? (storeMap[emp.store_id] ?? null) : null,
+          isActive: emp.is_active,
+          createdAt: emp.created_at,
+          salesCount: salesCount ?? 0,
         });
       }
 
@@ -68,94 +51,76 @@ export const employeeRouter = createRouter({
   getById: adminQuery
     .input(z.object({ id: z.number() }))
     .query(async ({ input }) => {
-      const db = getDb();
+      const sb = getSB();
+      const { data: emp } = await sb.from("employees").select("*").eq("id", input.id).maybeSingle();
+      if (!emp) return null;
 
-      const emp = await db
-        .select()
-        .from(employees)
-        .leftJoin(stores, eq(employees.storeId, stores.id))
-        .where(eq(employees.id, input.id))
-        .limit(1);
+      let storeName: string | null = null;
+      if (emp.store_id) {
+        const { data: store } = await sb.from("stores").select("name").eq("id", emp.store_id).maybeSingle();
+        storeName = store?.name ?? null;
+      }
 
-      if (emp.length === 0) return null;
-
-      const employee = emp[0];
-
-      // Recent sales
-      const recentSales = await db
-        .select()
-        .from(sales)
-        .where(eq(sales.employeeId, input.id))
-        .orderBy(desc(sales.createdAt))
-        .limit(10);
+      const { data: recentSales } = await sb.from("sales").select("*")
+        .eq("employee_id", input.id).order("created_at", { ascending: false }).limit(10);
 
       return {
-        ...employee.employees,
-        storeName: employee.stores?.name ?? null,
-        recentSales,
+        id: emp.id,
+        employeeId: emp.employee_id,
+        name: emp.name,
+        email: emp.email,
+        role: emp.role,
+        storeId: emp.store_id,
+        phone: emp.phone,
+        language: emp.language,
+        isActive: emp.is_active,
+        createdAt: emp.created_at,
+        updatedAt: emp.updated_at,
+        storeName,
+        recentSales: (recentSales ?? []).map((s: any) => ({
+          id: s.id,
+          employeeId: s.employee_id,
+          storeId: s.store_id,
+          totalAmount: s.total_amount,
+          createdAt: s.created_at,
+        })),
       };
     }),
 
   create: adminQuery
-    .input(
-      z.object({
-        name: z.string().min(1).max(255),
-        email: z.string().email(),
-        password: z.string().min(8),
-        storeId: z.number(),
-        phone: z.string().optional(),
-      })
-    )
+    .input(z.object({
+      name: z.string().min(1).max(255),
+      email: z.string().email(),
+      password: z.string().min(8),
+      storeId: z.number(),
+      phone: z.string().optional(),
+    }))
     .mutation(async ({ ctx, input }) => {
-      const db = getDb();
+      const sb = getSB();
 
-      // Check email uniqueness
-      const existing = await db
-        .select()
-        .from(employees)
-        .where(eq(employees.email, input.email))
-        .limit(1);
+      const { data: existing } = await sb.from("employees").select("id").eq("email", input.email).maybeSingle();
+      if (existing) throw new Error("Email already in use");
 
-      if (existing.length > 0) {
-        throw new Error("Email already in use");
-      }
-
-      // Generate unique employee ID
       let employeeId = generateEmployeeId();
-      let idExists = true;
-      let attempts = 0;
-      while (idExists && attempts < 10) {
-        const check = await db
-          .select()
-          .from(employees)
-          .where(eq(employees.employeeId, employeeId))
-          .limit(1);
-        idExists = check.length > 0;
-        if (idExists) {
-          employeeId = generateEmployeeId();
-        }
-        attempts++;
+      for (let i = 0; i < 10; i++) {
+        const { data: check } = await sb.from("employees").select("id").eq("employee_id", employeeId).maybeSingle();
+        if (!check) break;
+        employeeId = generateEmployeeId();
       }
 
       const passwordHash = await hash(input.password, 12);
 
-      const result = await db.insert(employees).values({
-        employeeId,
+      const { data } = await sb.from("employees").insert({
+        employee_id: employeeId,
         name: input.name,
         email: input.email,
-        passwordHash,
+        password_hash: passwordHash,
         role: "EMPLOYEE",
-        storeId: input.storeId,
+        store_id: input.storeId,
         phone: input.phone ?? null,
         language: "EN",
-        isActive: 1,
-      }).returning({ id: employees.id });
-
-      const newEmployee = await db
-        .select()
-        .from(employees)
-        .where(eq(employees.id, result[0].id))
-        .limit(1);
+        is_active: 1,
+      }).select("*").single();
 
       await logAction({
         actorId: ctx.employee.id,
@@ -166,66 +131,73 @@ export const employeeRouter = createRouter({
         storeId: input.storeId,
       });
 
-      return newEmployee[0];
+      return data ? {
+        id: data.id,
+        employeeId: data.employee_id,
+        name: data.name,
+        email: data.email,
+        role: data.role,
+        storeId: data.store_id,
+        isActive: data.is_active,
+        createdAt: data.created_at,
+      } : null;
     }),
 
   update: adminQuery
-    .input(
-      z.object({
-        id: z.number(),
-        name: z.string().optional(),
-        email: z.string().email().optional(),
-        storeId: z.number().optional(),
-        phone: z.string().optional(),
-        isActive: z.number().optional(),
-      })
-    )
+    .input(z.object({
+      id: z.number(),
+      name: z.string().optional(),
+      email: z.string().email().optional(),
+      storeId: z.number().optional(),
+      phone: z.string().optional(),
+      isActive: z.number().optional(),
+    }))
     .mutation(async ({ ctx, input }) => {
-      const db = getDb();
-      const { id, ...updateData } = input;
+      const sb = getSB();
+      const { id, name, email, storeId, phone, isActive } = input;
+      const updateData: Record<string, unknown> = {};
+      if (name !== undefined) updateData.name = name;
+      if (email !== undefined) updateData.email = email;
+      if (storeId !== undefined) updateData.store_id = storeId;
+      if (phone !== undefined) updateData.phone = phone;
+      if (isActive !== undefined) updateData.is_active = isActive;
 
-      await db.update(employees).set(updateData).where(eq(employees.id, id));
-
-      const updated = await db
-        .select()
-        .from(employees)
-        .where(eq(employees.id, id))
-        .limit(1);
+      const { data: updated } = await sb.from("employees").update(updateData).eq("id", id).select("*").maybeSingle();
 
       await logAction({
         actorId: ctx.employee.id,
         actorName: ctx.employee.name,
         actorRole: ctx.employee.role,
         action: "EMPLOYEE_UPDATED",
-        description: `Employee ${updated[0]?.employeeId} (${updated[0]?.name}) updated`,
+        description: `Employee ${updated?.employee_id} (${updated?.name}) updated`,
       });
 
-      return updated[0];
+      return updated ? {
+        id: updated.id,
+        employeeId: updated.employee_id,
+        name: updated.name,
+        email: updated.email,
+        role: updated.role,
+        storeId: updated.store_id,
+        isActive: updated.is_active,
+      } : null;
     }),
 
   resetPassword: adminQuery
     .input(z.object({ id: z.number(), newPassword: z.string().min(8) }))
     .mutation(async ({ ctx, input }) => {
-      const db = getDb();
-
+      const sb = getSB();
       const newHash = await hash(input.newPassword, 12);
-      await db
-        .update(employees)
-        .set({ passwordHash: newHash })
-        .where(eq(employees.id, input.id));
+      await sb.from("employees").update({ password_hash: newHash }).eq("id", input.id);
 
-      const emp = await db
-        .select()
-        .from(employees)
-        .where(eq(employees.id, input.id))
-        .limit(1);
+      const { data: emp } = await sb.from("employees").select("employee_id, name").eq("id", input.id).maybeSingle();
 
       await logAction({
         actorId: ctx.employee.id,
         actorName: ctx.employee.name,
         actorRole: ctx.employee.role,
         action: "PASSWORD_CHANGED",
-        description: `Password reset for employee ${emp[0]?.employeeId} (${emp[0]?.name})`,
+        description: `Password reset for employee ${emp?.employee_id} (${emp?.name})`,
       });
 
       return { success: true };

@@ -1,8 +1,6 @@
 import { z } from "zod";
 import { createRouter, authedQuery } from "./middleware";
-import { getDb } from "./queries/connection";
-import { employees } from "@db/schema";
-import { eq } from "drizzle-orm";
+import { getSB } from "./queries/connection";
 
 export const authRouter = createRouter({
   me: authedQuery.query((opts) => {
@@ -14,11 +12,8 @@ export const authRouter = createRouter({
   updateLanguage: authedQuery
     .input(z.object({ language: z.enum(["EN", "FR"]) }))
     .mutation(async ({ ctx, input }) => {
-      const db = getDb();
-      await db
-        .update(employees)
-        .set({ language: input.language })
-        .where(eq(employees.id, ctx.employee.id));
+      const sb = getSB();
+      await sb.from("employees").update({ language: input.language }).eq("id", ctx.employee.id);
       return { success: true };
     }),
 });

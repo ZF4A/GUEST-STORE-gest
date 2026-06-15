@@ -1,8 +1,6 @@
 import type { FetchCreateContextFnOptions } from "@trpc/server/adapters/fetch";
 import { verifyToken } from "./lib/jwt";
-import { getDb } from "./queries/connection";
-import { employees, stores } from "@db/schema";
-import { eq } from "drizzle-orm";
+import { getSB } from "./queries/connection";
 
 export type EmployeeContext = {
   id: number;
@@ -33,32 +31,34 @@ export async function createContext(
       const token = authHeader.slice(7);
       const payload = await verifyToken(token);
       if (payload) {
-        const db = getDb();
-        const emp = await db
-          .select()
-          .from(employees)
-          .where(eq(employees.id, payload.id))
-          .limit(1);
+        const sb = getSB();
+        const { data: emp } = await sb
+          .from("employees")
+          .select("*")
+          .eq("id", payload.id)
+          .maybeSingle();
 
-        if (emp.length > 0 && emp[0].isActive) {
-          const store = emp[0].storeId
-            ? await db
-                .select()
-                .from(stores)
-                .where(eq(stores.id, emp[0].storeId))
-                .limit(1)
-            : [];
+        if (emp && emp.is_active) {
+          let storeName: string | null = null;
+          if (emp.store_id) {
+            const { data: store } = await sb
+              .from("stores")
+              .select("name")
+              .eq("id", emp.store_id)
+              .maybeSingle();
+            storeName = store?.name ?? null;
+          }
 
           ctx.employee = {
-            id: emp[0].id,
-            employeeId: emp[0].employeeId,
-            name: emp[0].name,
-            email: emp[0].email,
-            role: emp[0].role as "ADMIN" | "EMPLOYEE",
-            storeId: emp[0].storeId ?? null,
-            storeName: store.length > 0 ? store[0].name : null,
-            language: emp[0].language as "EN" | "FR",
-            phone: emp[0].phone ?? null,
+            id: emp.id,
+            employeeId: emp.employee_id,
+            name: emp.name,
+            email: emp.email,
+            role: emp.role as "ADMIN" | "EMPLOYEE",
+            storeId: emp.store_id ?? null,
+            storeName,
+            language: emp.language as "EN" | "FR",
+            phone: emp.phone ?? null,
           };
         }
       }
