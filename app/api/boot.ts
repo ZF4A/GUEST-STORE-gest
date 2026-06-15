@@ -57,10 +57,17 @@ app.get("/api/ping", (c) => c.json({ ok: true, ts: Date.now() }));
 app.get("/api/health", async (c) => {
   try {
     const { getDb } = await import("./queries/connection") as any;
-    await getDb().execute("SELECT 1");
-    return c.json({ ok: true, db: "connected", env: !!process.env.DATABASE_URL });
+    const db = getDb();
+    const r1 = await db.execute("SELECT 1 as ok");
+    const r2 = await db.execute("SELECT count(*)::int as cnt FROM employees");
+    return c.json({ ok: true, r1, r2 });
   } catch (err: any) {
-    return c.json({ ok: false, error: err?.message ?? String(err), env: !!process.env.DATABASE_URL }, 500);
+    return c.json({
+      ok: false,
+      error: err?.message ?? String(err),
+      cause: err?.cause?.message ?? null,
+      code: err?.code ?? null,
+    }, 500);
   }
 });
 
