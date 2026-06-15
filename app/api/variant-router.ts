@@ -2,7 +2,7 @@ import { z } from "zod";
 import { createRouter, authedQuery, adminQuery } from "./middleware";
 import { getSB } from "./queries/connection";
 import { logAction } from "./queries/audit";
-import type { SupabaseClient } from "@supabase/supabase-js";
+
 
 export const variantRouter = createRouter({
   list: authedQuery
@@ -118,7 +118,7 @@ export const variantRouter = createRouter({
     }),
 });
 
-async function syncBaseInventory(sb: SupabaseClient, productId: number) {
+async function syncBaseInventory(sb: any, productId: number) {
   const { data: variants } = await sb.from("product_variants").select("id").eq("product_id", productId);
   if (!variants || variants.length === 0) return;
   const variantIds = variants.map((v: any) => v.id);
