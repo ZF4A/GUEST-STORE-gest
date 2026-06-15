@@ -3,7 +3,23 @@ import * as schema from "@db/schema";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 
-const client = postgres(env.databaseUrl, {
+// Parse URL manually to avoid new URL() failing on special chars in password
+function parseDbUrl(url: string) {
+  const m = url.match(/^postgre(?:s|sql):\/\/([^:@]+):([^@]+)@([^:/]+):(\d+)\/(.+)$/);
+  if (!m) throw new Error("Invalid DATABASE_URL format");
+  const [, username, rawPassword, host, port, database] = m;
+  return {
+    host,
+    port: Number(port),
+    database,
+    username,
+    password: decodeURIComponent(rawPassword),
+  };
+}
+
+const conn = parseDbUrl(env.databaseUrl);
+const client = postgres({
+  ...conn,
   prepare: false,
   ssl: "require",
   max: 3,
