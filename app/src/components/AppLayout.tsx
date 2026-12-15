@@ -4,6 +4,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useLanguage } from "@/hooks/useLanguage";
 import { trpc } from "@/providers/trpc";
 import LiveSales from "@/components/LiveSales";
+import InstallApp from "@/components/InstallApp";
 import {
   LayoutDashboard, Package, Tags, Users, Receipt, Warehouse, ShoppingCart,
   ClipboardList, ScrollText, Settings, LogOut, Menu, X, ChevronLeft, ChevronRight, Store,
@@ -113,6 +114,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         </nav>
 
         <div className="p-2 border-t border-white/[0.08] space-y-1">
+          {!collapsed && <InstallApp compact />}
           <button
             onClick={logout}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-white/40 hover:text-red-400 hover:bg-red-400/10 transition-all"

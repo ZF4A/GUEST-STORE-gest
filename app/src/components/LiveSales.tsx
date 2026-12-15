@@ -126,10 +126,13 @@ export default function LiveSales() {
     if (sound) beep();
     if (document.hidden && "Notification" in window && Notification.permission === "granted") {
       for (const s of fresh) {
-        new Notification(`${s.storeName} · ${formatFCFA(s.totalAmount)}`, {
+        // Android browsers refuse this call from a page: never let it break the screen.
+        try {
+          new Notification(`${s.storeName} · ${formatFCFA(s.totalAmount)}`, {
           body: `${s.employeeName} — ${s.lines.map((l) => `${l.quantity}× ${l.productName}`).join(", ")}`,
-          icon: "/icon.svg", tag: `sale-${s.id}`,
+          icon: "/icon-192.png", tag: `sale-${s.id}`,
         });
+        } catch { break; }
       }
     }
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps

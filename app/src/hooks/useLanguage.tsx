@@ -451,6 +451,15 @@ const translations: Record<string, Record<Lang, string>> = {
   "Today's sales": { EN: "Today's sales", FR: "Ventes du jour" },
   "What are you registering?": { EN: "What are you registering?", FR: "Que voulez-vous enregistrer ?" },
   "Wrong name? Untick it and type the right one below.": { EN: "Wrong name? Untick it and type the right one below.", FR: "Mauvais nom ? Décochez-la et tapez le bon nom ci-dessous." },
+  // ── Install on the phone ───────────────────────────────────────────────────
+  "Install the app": { EN: "Install the app", FR: "Installer l'application" },
+  "Install subtitle": { EN: "Open it with one tap from your phone", FR: "Ouvrez-la d'un seul clic depuis votre téléphone" },
+  "Install Android 1": { EN: "Open this page in Chrome (not inside WhatsApp or Facebook).", FR: "Ouvrez cette page dans Chrome (pas dans WhatsApp ou Facebook)." },
+  "Install Android 2": { EN: "Open the browser menu (the 3 dots ⋮).", FR: "Ouvrez le menu du navigateur (les 3 points ⋮)." },
+  "Install Android 3": { EN: "Tap “Install app” or “Add to Home screen”, then confirm.", FR: "Touchez « Installer l'application » ou « Ajouter à l'écran d'accueil », puis confirmez." },
+  "Install iOS 1": { EN: "Open this page in Safari and tap the Share button (square with an arrow).", FR: "Ouvrez cette page dans Safari et touchez le bouton Partager (carré avec une flèche)." },
+  "Install iOS 2": { EN: "Tap “Add to Home Screen”.", FR: "Touchez « Sur l'écran d'accueil »." },
+  "Install iOS 3": { EN: "Tap “Add”. The Guest Store icon appears on your phone.", FR: "Touchez « Ajouter ». L'icône Guest Store apparaît sur votre téléphone." },
 };
 
 function detectLang(): Lang {

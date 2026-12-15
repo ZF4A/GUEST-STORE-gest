@@ -3,6 +3,7 @@ import { trpc } from "@/providers/trpc";
 import { useLanguage } from "@/hooks/useLanguage";
 import { ShoppingBag, Eye, EyeOff } from "lucide-react";
 import { TOKEN_KEY } from "@/lib/format";
+import InstallApp from "@/components/InstallApp";
 
 export default function Login() {
   const { t, lang, setLang } = useLanguage();
@@ -78,6 +79,7 @@ export default function Login() {
         <div className="w-full max-w-sm">
           {/* Mobile logo */}
           <div className="lg:hidden text-center mb-8">
+            <img src="/icon-192.png" alt="" className="w-20 h-20 mx-auto mb-3" />
             <h1 className="font-serif text-3xl text-white">Guest Store</h1>
             <p className="text-[10px] uppercase tracking-[0.2em] text-[#C8956C] mt-1">Accessories</p>
           </div>
@@ -140,6 +142,8 @@ export default function Login() {
               )}
             </button>
           </form>
+
+          <div className="mt-6"><InstallApp /></div>
         </div>
       </div>
     </div>
