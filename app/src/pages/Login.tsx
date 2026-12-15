@@ -2,6 +2,7 @@ import { useState } from "react";
 import { trpc } from "@/providers/trpc";
 import { useLanguage } from "@/hooks/useLanguage";
 import { ShoppingBag, Eye, EyeOff } from "lucide-react";
+import { TOKEN_KEY } from "@/lib/format";
 
 export default function Login() {
   const { t, lang, setLang } = useLanguage();
@@ -12,7 +13,7 @@ export default function Login() {
 
   const loginMutation = trpc.auth.login.useMutation({
     onSuccess: (data) => {
-      localStorage.setItem("glamour_token", data.token);
+      localStorage.setItem(TOKEN_KEY, data.token);
       setLang(data.user.language as "EN" | "FR");
       window.location.href = data.user.role === "ADMIN" ? "/dashboard" : "/new-sale";
     },
@@ -93,7 +94,9 @@ export default function Login() {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@gs.com"
+                placeholder="nom@exemple.com"
+                autoComplete="email"
+                autoCapitalize="none"
                 className="w-full h-10 px-4 bg-[#0A0A0A] border border-white/[0.12] rounded-lg text-sm text-white placeholder:text-white/25 focus:outline-none focus:border-[#C8956C]/50 transition-colors"
               />
             </div>

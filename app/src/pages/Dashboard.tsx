@@ -1,5 +1,7 @@
 import { useLanguage } from "@/hooks/useLanguage";
 import { trpc } from "@/providers/trpc";
+import { formatFCFA, formatTime, LIVE_REFRESH_MS } from "@/lib/format";
+import SaleLines from "@/components/SaleLines";
 import {
   TrendingUp,
   TrendingDown,
@@ -7,6 +9,12 @@ import {
   AlertTriangle,
   Users,
   DollarSign,
+  Package,
+  Boxes,
+  Wallet,
+  Truck,
+  Warehouse,
+  Store,
 } from "lucide-react";
 import {
   AreaChart,
@@ -20,9 +28,8 @@ import {
   Bar,
 } from "recharts";
 
-function formatFCFA(cents: number): string {
-  return `${(cents / 100).toLocaleString()} FCFA`;
-}
+
+const SHOP_COLORS = ["#C8956C", "#14B8A6", "#8B5CF6", "#F59E0B", "#EC4899"];
 
 function KpiCard({
   label,
@@ -68,12 +75,14 @@ function KpiCard({
 
 export default function Dashboard() {
   const { t } = useLanguage();
-  const { data: kpis } = trpc.dashboard.kpis.useQuery(undefined, { refetchInterval: 60000 });
-  const { data: revenueData } = trpc.dashboard.revenueChart.useQuery({ period: "week" });
-  const { data: storeSales } = trpc.dashboard.salesByStore.useQuery({ period: "today" });
-  const { data: recentSales } = trpc.dashboard.recentSales.useQuery({ limit: 10 });
-  const { data: lowStock } = trpc.dashboard.lowStock.useQuery({ threshold: 5 });
-  const { data: performance } = trpc.dashboard.employeePerformance.useQuery({ period: "week", limit: 5 });
+  const live = { refetchInterval: LIVE_REFRESH_MS * 2 };
+  const { data: kpis } = trpc.dashboard.kpis.useQuery(undefined, live);
+  const { data: revenueData } = trpc.dashboard.revenueChart.useQuery({ period: "week" }, live);
+  const { data: storeSales } = trpc.dashboard.salesByStore.useQuery({ period: "today" }, live);
+  const { data: recentSales } = trpc.dashboard.recentSales.useQuery({ limit: 10 }, live);
+  const { data: lowStock } = trpc.dashboard.lowStock.useQuery({ threshold: 5 }, live);
+  const { data: performance } = trpc.dashboard.employeePerformance.useQuery({ period: "week", limit: 5 }, live);
+  const { data: topProducts } = trpc.dashboard.topProducts.useQuery({ period: "week", limit: 5 }, live);
 
   const trendValue = kpis
     ? kpis.yesterdayRevenue > 0
@@ -109,28 +118,74 @@ export default function Dashboard() {
         />
       </div>
 
+
+      {/* Stock KPIs */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <KpiCard label={t("Articles")} value={kpis ? String(kpis.productCount) : "—"} icon={Package} />
+        <KpiCard label={t("Units in stock")} value={kpis ? kpis.stockUnits.toLocaleString("fr-FR") : "—"} icon={Boxes} />
+        <KpiCard label={t("Stock value")} value={kpis ? formatFCFA(kpis.stockValue) : "—"} icon={Wallet} />
+        <KpiCard label={t("Transfers in transit")} value={kpis ? String(kpis.transfersInTransit) : "—"} icon={Truck} />
+      </div>
+      {kpis && (
+        <div className="flex flex-wrap gap-2">
+          {kpis.unitsByStore.map((s) => (
+            <div key={s.storeId} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[#141414] border border-white/[0.06] text-sm">
+              {s.kind === "WAREHOUSE" ? <Warehouse className="w-4 h-4 text-[#C8956C]" /> : <Store className="w-4 h-4 text-[#C8956C]" />}
+              <span className="text-white/60">{s.name}</span>
+              <span className="text-white font-semibold tabular-nums">{s.units.toLocaleString("fr-FR")}</span>
+            </div>
+          ))}
+          {kpis.stockCost > 0 && (
+            <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[#141414] border border-white/[0.06] text-sm">
+              <span className="text-white/60">{t("Purchase value")}</span>
+              <span className="text-white font-semibold">{formatFCFA(kpis.stockCost)}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Best sellers */}
+      <div className="bg-[#141414] border border-white/[0.06] rounded-xl p-5">
+        <h3 className="text-sm font-medium text-white/60 mb-4">{t("Best sellers (7 days)")}</h3>
+        {topProducts && topProducts.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {topProducts.map((p, i) => (
+              <div key={p.productId} className="flex items-center gap-3 p-2 rounded-lg bg-white/[0.02]">
+                <span className="text-xs text-white/30 w-4">{i + 1}</span>
+                {p.imageUrl
+                  ? <img src={p.imageUrl} alt="" className="w-10 h-10 rounded-lg object-cover" />
+                  : <div className="w-10 h-10 rounded-lg bg-white/[0.04]" />}
+                <div className="min-w-0">
+                  <div className="text-sm text-white truncate">{p.productName}</div>
+                  <div className="text-xs text-white/40">{p.quantity} · {formatFCFA(p.revenue)}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-white/30">{t("No data")}</p>
+        )}
+      </div>
       {/* Charts Row */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Revenue Chart */}
         <div className="lg:col-span-2 bg-[#141414] border border-white/[0.06] rounded-xl p-5">
           <h3 className="text-sm font-medium text-white/60 mb-4">{t("Revenue Overview")}</h3>
-          {revenueData && revenueData.length > 0 ? (
+          {revenueData && revenueData.rows.length > 0 ? (
             <ResponsiveContainer width="100%" height={260}>
-              <AreaChart data={revenueData}>
+              <AreaChart data={revenueData.rows}>
                 <defs>
-                  <linearGradient id="yaoundeGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#C8956C" stopOpacity={0.3} />
-                    <stop offset="100%" stopColor="#C8956C" stopOpacity={0} />
-                  </linearGradient>
-                  <linearGradient id="kribiGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#14B8A6" stopOpacity={0.3} />
-                    <stop offset="100%" stopColor="#14B8A6" stopOpacity={0} />
-                  </linearGradient>
+                  {revenueData.shops.map((s, i) => (
+                    <linearGradient key={s.id} id={`grad${s.id}`} x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor={SHOP_COLORS[i % SHOP_COLORS.length]} stopOpacity={0.3} />
+                      <stop offset="100%" stopColor={SHOP_COLORS[i % SHOP_COLORS.length]} stopOpacity={0} />
+                    </linearGradient>
+                  ))}
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
                 <XAxis
                   dataKey="date"
-                  tickFormatter={(v) => new Date(v).toLocaleDateString("en", { weekday: "short" })}
+                  tickFormatter={(v) => new Date(v + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" })}
                   stroke="rgba(255,255,255,0.2)"
                   tick={{ fill: "rgba(255,255,255,0.35)", fontSize: 11 }}
                 />
@@ -149,8 +204,9 @@ export default function Dashboard() {
                   labelStyle={{ color: "rgba(255,255,255,0.6)" }}
                   formatter={(value: number) => formatFCFA(value)}
                 />
-                <Area type="monotone" dataKey="yaounde" stroke="#C8956C" strokeWidth={2} fill="url(#yaoundeGrad)" name="Yaoundé" />
-                <Area type="monotone" dataKey="kribi" stroke="#14B8A6" strokeWidth={2} fill="url(#kribiGrad)" name="Kribi" />
+                {revenueData.shops.map((s, i) => (
+                  <Area key={s.id} type="monotone" dataKey={`s${s.id}`} stroke={SHOP_COLORS[i % SHOP_COLORS.length]} strokeWidth={2} fill={`url(#grad${s.id})`} name={s.name} />
+                ))}
               </AreaChart>
             </ResponsiveContainer>
           ) : (
@@ -163,7 +219,7 @@ export default function Dashboard() {
           <h3 className="text-sm font-medium text-white/60 mb-4">{t("Sales by Store")}</h3>
           {storeSales ? (
             <ResponsiveContainer width="100%" height={200}>
-              <BarChart data={[{ name: "Yaoundé", value: storeSales.yaounde }, { name: "Kribi", value: storeSales.kribi }]} layout="vertical">
+              <BarChart data={storeSales.map((s) => ({ name: s.name, value: s.revenue }))} layout="vertical">
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" horizontal={false} />
                 <XAxis type="number" stroke="rgba(255,255,255,0.2)" tick={{ fill: "rgba(255,255,255,0.35)", fontSize: 11 }} tickFormatter={(v) => `${(v / 100000).toFixed(0)}k`} />
                 <YAxis dataKey="name" type="category" stroke="rgba(255,255,255,0.2)" tick={{ fill: "rgba(255,255,255,0.6)", fontSize: 12 }} width={70} />
@@ -190,7 +246,7 @@ export default function Dashboard() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-white truncate">{emp.employeeName}</span>
-                      <span className="text-xs text-white/40 font-mono-id ml-2">{emp.salesCount} sales</span>
+                      <span className="text-xs text-white/40 font-mono-id ml-2">{emp.salesCount} · {formatFCFA(emp.totalRevenue)}</span>
                     </div>
                     <div className="mt-1 h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
                       <div
@@ -228,7 +284,10 @@ export default function Dashboard() {
                     </span>
                   </div>
                   <div className="text-xs text-white/40 mt-0.5">
-                    {sale.storeName} · {new Date(sale.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                    {sale.storeName} · {formatTime(sale.createdAt)}
+                  </div>
+                  <div className="mt-0.5 truncate">
+                    <SaleLines lines={sale.lines} compact />
                   </div>
                 </div>
                 <span className="text-sm font-medium text-[#C8956C] ml-4 flex-shrink-0">
@@ -257,7 +316,7 @@ export default function Dashboard() {
                 <div className="min-w-0 flex-1">
                   <span className="text-sm text-white truncate block">{item.productName}</span>
                   <span className="text-xs text-white/40">
-                    {item.categoryName} · {item.storeName}
+                    {item.reference ? `${item.reference} · ` : ""}{item.storeName} · {t("Warehouse")}: {item.warehouseQty}
                   </span>
                 </div>
                 <span
@@ -265,12 +324,12 @@ export default function Dashboard() {
                     item.quantity === 0 ? "text-red-400" : "text-amber-400"
                   }`}
                 >
-                  {item.quantity} left
+                  {item.quantity} {t("left")}
                 </span>
               </div>
             ))}
             {(!lowStock || lowStock.length === 0) && (
-              <p className="text-sm text-emerald-400/60 py-4">All stock levels are healthy</p>
+              <p className="text-sm text-emerald-400/60 py-4">{t("All stock levels are healthy")}</p>
             )}
           </div>
         </div>

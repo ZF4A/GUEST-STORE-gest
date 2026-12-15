@@ -1,31 +1,41 @@
 import { SignJWT, jwtVerify } from "jose";
 
-const SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET || "glamour-accessories-secret-key-2026"
-);
+// The signing secret MUST come from the environment. A hard-coded fallback
+// would let anyone who reads the source code forge an ADMIN token.
+function getSecret(): Uint8Array {
+  const raw = process.env.JWT_SECRET || process.env.APP_SECRET;
+  if (!raw || raw.length < 16) {
+    throw new Error(
+      "JWT_SECRET is not configured (min. 16 characters). Set it in Netlify → Site settings → Environment variables.",
+    );
+  }
+  return new TextEncoder().encode(raw);
+}
 
-export async function signToken(payload: {
+export function isJwtConfigured(): boolean {
+  const raw = process.env.JWT_SECRET || process.env.APP_SECRET;
+  return !!raw && raw.length >= 16;
+}
+
+export type TokenPayload = {
   id: number;
   employeeId: string;
   email: string;
   role: string;
-}): Promise<string> {
+};
+
+export async function signToken(payload: TokenPayload): Promise<string> {
   return new SignJWT(payload)
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
-    .setExpirationTime("8h")
-    .sign(SECRET);
+    .setExpirationTime("12h")
+    .sign(getSecret());
 }
 
-export async function verifyToken(token: string) {
+export async function verifyToken(token: string): Promise<TokenPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, SECRET, { clockTolerance: 60 });
-    return payload as {
-      id: number;
-      employeeId: string;
-      email: string;
-      role: string;
-    };
+    const { payload } = await jwtVerify(token, getSecret(), { clockTolerance: 60 });
+    return payload as unknown as TokenPayload;
   } catch {
     return null;
   }

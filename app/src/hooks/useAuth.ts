@@ -1,5 +1,6 @@
 import { trpc } from "@/providers/trpc";
 import { useCallback, useMemo } from "react";
+import { TOKEN_KEY } from "@/lib/format";
 
 export type AuthUser = {
   id: number;
@@ -8,55 +9,55 @@ export type AuthUser = {
   email: string;
   role: "ADMIN" | "EMPLOYEE";
   storeId: number | null;
+  storeName: string | null;
   language: "EN" | "FR";
 };
 
 export function useAuth() {
-  const utils = trpc.useUtils();
+  const hasToken = typeof window !== "undefined" && !!localStorage.getItem(TOKEN_KEY);
 
-  const {
-    data: userData,
-    isLoading,
-    error,
-  } = trpc.auth.me.useQuery(undefined, {
+  const { data: userData, isLoading, error } = trpc.auth.me.useQuery(undefined, {
     staleTime: 1000 * 60 * 5,
     retry: false,
+    enabled: hasToken,
   });
 
-  const logoutMutation = trpc.auth.logout.useMutation({
-    onSuccess: async () => {
-      localStorage.removeItem("glamour_token");
-      await utils.invalidate();
-      window.location.href = "/login";
-    },
-  });
+  const logoutMutation = trpc.auth.logout.useMutation();
 
   const logout = useCallback(() => {
-    localStorage.removeItem("glamour_token");
-    logoutMutation.mutate();
+    // Log the logout server-side, then always clear the session locally.
+    logoutMutation.mutateAsync().catch(() => undefined).finally(() => {
+      localStorage.removeItem(TOKEN_KEY);
+      window.location.href = "/login";
+    });
   }, [logoutMutation]);
 
-  const user: AuthUser | null = userData
-    ? {
-        id: userData.id,
-        employeeId: userData.employeeId,
-        name: userData.name,
-        email: userData.email,
-        role: userData.role as "ADMIN" | "EMPLOYEE",
-        storeId: userData.storeId ?? null,
-        language: userData.language as "EN" | "FR",
-      }
-    : null;
+  const user: AuthUser | null = useMemo(
+    () =>
+      userData
+        ? {
+            id: userData.id,
+            employeeId: userData.employeeId,
+            name: userData.name,
+            email: userData.email,
+            role: userData.role as "ADMIN" | "EMPLOYEE",
+            storeId: userData.storeId ?? null,
+            storeName: userData.storeName ?? null,
+            language: userData.language as "EN" | "FR",
+          }
+        : null,
+    [userData],
+  );
 
   return useMemo(
     () => ({
       user,
       isAuthenticated: !!user,
       isAdmin: user?.role === "ADMIN",
-      isLoading,
+      isLoading: hasToken && isLoading,
       error,
       logout,
     }),
-    [user, isLoading, error, logout]
+    [user, hasToken, isLoading, error, logout],
   );
 }

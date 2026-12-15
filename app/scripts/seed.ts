@@ -1,5 +1,5 @@
 /**
- * Seeds the Neon database: stores, admin account, and all 55 categories.
+ * Seeds the Supabase database: stores, admin account, and all 55 categories.
  *
  * Usage:
  *   ADMIN_EMAIL="your@email.com" ADMIN_PASSWORD="YourPassword123!" npx tsx scripts/seed.ts
@@ -16,10 +16,11 @@ import * as schema from "../db/schema";
 
 // ── Validate required env vars ────────────────────────────────────────────────
 const DATABASE_URL   = process.env.DATABASE_URL;
-const ADMIN_EMAIL    = process.env.ADMIN_EMAIL    ?? "Mich@2.com";
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? "GUESS#Real1";
+const ADMIN_EMAIL    = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 
 if (!DATABASE_URL) throw new Error("DATABASE_URL is required");
+if (!ADMIN_EMAIL || !ADMIN_PASSWORD) throw new Error("Set ADMIN_EMAIL and ADMIN_PASSWORD (in .env or the command line)");
 if (ADMIN_PASSWORD.length < 8) throw new Error("ADMIN_PASSWORD must be at least 8 characters");
 
 const client = postgres(DATABASE_URL, { prepare: false });
@@ -27,6 +28,7 @@ const db     = drizzle(client, { schema });
 
 // ── Stores ────────────────────────────────────────────────────────────────────
 await db.insert(schema.stores).values([
+  { name: "Dépôt central", city: "Yaoundé", kind: "WAREHOUSE", sortOrder: 0 },
   { name: "Yaoundé", city: "Yaoundé" },
   { name: "Kribi",   city: "Kribi" },
 ]).onConflictDoNothing();
@@ -71,5 +73,5 @@ console.log(`✓ ${cats.length} categories`);
 
 console.log("\n✅ Seed complete. Login with:");
 console.log(`   Email:    ${ADMIN_EMAIL}`);
-console.log(`   Password: ${ADMIN_PASSWORD}`);
+console.log("   Password: (the ADMIN_PASSWORD you provided)");
 process.exit(0);

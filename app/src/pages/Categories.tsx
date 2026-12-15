@@ -4,10 +4,10 @@ import { trpc } from "@/providers/trpc";
 import { useAuth } from "@/hooks/useAuth";
 import { Search, X as XIcon } from "lucide-react";
 import {
-  Plus, Trash2, Tag, ShoppingBag, Watch, Gem, Glasses, Package,
+  Plus, Trash2, Pencil, Tag, ShoppingBag, Watch, Gem, Glasses, Package,
   Shirt, Star, Heart, Sparkles, Crown, Box, Layers, Gift,
   CircleDot, Wand2, Ribbon, Wallet, Umbrella, KeyRound, Smartphone,
-  Backpack, Footprints, Baby, Dumbbell, Waves, FlipVertical,
+  Backpack, Footprints, Baby, Dumbbell, Waves,
   Scissors, BookOpen, Sun, Briefcase,
 } from "lucide-react";
 
@@ -133,8 +133,21 @@ export default function Categories() {
   const { data, refetch } = trpc.category.list.useQuery();
   const createCat = trpc.category.create.useMutation({
     onSuccess: () => { setName(""); setShowInput(false); refetch(); },
+    onError: (err) => setDeleteWarning(err.message),
   });
-  const deleteCat = trpc.category.delete.useMutation({ onSuccess: () => refetch() });
+  const deleteCat = trpc.category.delete.useMutation({
+    onSuccess: () => refetch(),
+    onError: (err) => setDeleteWarning(err.message),
+  });
+  const renameCat = trpc.category.rename.useMutation({
+    onSuccess: () => refetch(),
+    onError: (err) => setDeleteWarning(err.message),
+  });
+
+  function handleRename(cat: { id: number; name: string }) {
+    const next = window.prompt(t("Rename category"), cat.name);
+    if (next && next.trim() && next.trim() !== cat.name) renameCat.mutate({ id: cat.id, name: next.trim() });
+  }
 
   const handleCreate = () => {
     if (!name.trim()) return;
@@ -277,17 +290,18 @@ export default function Categories() {
                 className={`group relative bg-gradient-to-br ${color} border rounded-xl p-4 flex flex-col gap-3 hover:scale-[1.02] transition-all duration-200`}
               >
                 {isAdmin && (
-                  <button
-                    onClick={() => handleDelete(cat)}
-                    className={`absolute top-2 right-2 p-1 opacity-0 group-hover:opacity-100 transition-all ${
-                      cat.productCount > 0
-                        ? "text-amber-400/50 hover:text-amber-400"
-                        : "text-white/30 hover:text-red-400"
-                    }`}
-                    title={cat.productCount > 0 ? `${cat.productCount} produit(s)` : t("Delete")}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="absolute top-2 right-2 flex gap-1 lg:opacity-0 lg:group-hover:opacity-100 transition-all">
+                    <button onClick={() => handleRename(cat)} className="p-1.5 text-white/40 hover:text-white" title={t("Rename category")}>
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => handleDelete(cat)}
+                      className={`p-1.5 ${cat.productCount > 0 ? "text-amber-400/50 hover:text-amber-400" : "text-white/40 hover:text-red-400"}`}
+                      title={cat.productCount > 0 ? `${cat.productCount} ${t("product plural")}` : t("Delete")}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 )}
 
                 <div className="w-9 h-9 rounded-lg bg-white/10 flex items-center justify-center">

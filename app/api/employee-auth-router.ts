@@ -5,16 +5,17 @@ import { getSB } from "./queries/connection";
 import { signToken } from "./lib/jwt";
 import { TRPCError } from "@trpc/server";
 import { logAction } from "./queries/audit";
+import { exactLike } from "./lib/helpers";
 
 export const employeeAuthRouter = createRouter({
   login: publicQuery
-    .input(z.object({ email: z.string().email(), password: z.string().min(1) }))
+    .input(z.object({ email: z.string().trim().email(), password: z.string().min(1) }))
     .mutation(async ({ input }) => {
       const sb = getSB();
       const { data, error } = await sb
         .from("employees")
         .select("*")
-        .eq("email", input.email)
+        .ilike("email", exactLike(input.email))
         .limit(1)
         .maybeSingle();
 
@@ -80,6 +81,7 @@ export const employeeAuthRouter = createRouter({
       email: data.email,
       role: data.role,
       storeId: data.store_id,
+      storeName: ctx.employee.storeName,
       language: data.language,
       phone: data.phone,
     };

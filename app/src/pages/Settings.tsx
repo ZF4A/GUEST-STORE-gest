@@ -227,7 +227,7 @@ export default function Settings() {
             { label: t("Role"),        value: user?.role, accent: true },
             {
               label: t("Store"),
-              value: user?.storeId === 1 ? "Yaoundé" : user?.storeId === 2 ? "Kribi" : t("All Stores"),
+              value: user?.storeName ?? t("All Stores"),
             },
           ].map(({ label, value, mono, accent }) => (
             <div key={label} className="flex justify-between items-center py-3">
