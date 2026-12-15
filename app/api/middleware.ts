@@ -4,6 +4,7 @@ import superjson from "superjson";
 import type { TrpcContext } from "./employee-context";
 
 const t = initTRPC.context<TrpcContext>().create({
+  isDev: false, // never send server stack traces to the browser
   transformer: superjson,
   errorFormatter({ shape, error }) {
     const isDev = process.env.NODE_ENV !== "production";
