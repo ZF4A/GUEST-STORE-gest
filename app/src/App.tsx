@@ -19,6 +19,7 @@ import Locations from "@/pages/Locations";
 import DailyReport from "@/pages/DailyReport";
 import NotFound from "@/pages/NotFound";
 import AppLayout from "@/components/AppLayout";
+import { InstallPopup } from "@/components/InstallApp";
 
 function Spinner() {
   return (
@@ -97,6 +98,7 @@ export default function App() {
   return (
     <LanguageProvider>
       <AppRoutes />
+      <InstallPopup />
     </LanguageProvider>
   );
 }

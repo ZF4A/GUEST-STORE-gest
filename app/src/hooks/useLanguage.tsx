@@ -454,6 +454,8 @@ const translations: Record<string, Record<Lang, string>> = {
   // ── Install on the phone ───────────────────────────────────────────────────
   "Install the app": { EN: "Install the app", FR: "Installer l'application" },
   "Install subtitle": { EN: "Open it with one tap from your phone", FR: "Ouvrez-la d'un seul clic depuis votre téléphone" },
+  "Install now": { EN: "Install", FR: "Installer" },
+  "Later": { EN: "Later", FR: "Plus tard" },
   "Install Android 1": { EN: "Open this page in Chrome (not inside WhatsApp or Facebook).", FR: "Ouvrez cette page dans Chrome (pas dans WhatsApp ou Facebook)." },
   "Install Android 2": { EN: "Open the browser menu (the 3 dots ⋮).", FR: "Ouvrez le menu du navigateur (les 3 points ⋮)." },
   "Install Android 3": { EN: "Tap “Install app” or “Add to Home screen”, then confirm.", FR: "Touchez « Installer l'application » ou « Ajouter à l'écran d'accueil », puis confirmez." },
