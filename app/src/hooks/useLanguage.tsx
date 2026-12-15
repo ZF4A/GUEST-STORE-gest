@@ -454,6 +454,12 @@ const translations: Record<string, Record<Lang, string>> = {
   // ── Install on the phone ───────────────────────────────────────────────────
   "Install the app": { EN: "Install the app", FR: "Installer l'application" },
   "Install subtitle": { EN: "Open it with one tap from your phone", FR: "Ouvrez-la d'un seul clic depuis votre téléphone" },
+  "deliveries to confirm": { EN: "delivery(ies) to confirm", FR: "livraison(s) à confirmer" },
+  "Confirm": { EN: "Confirm", FR: "Confirmer" },
+  "Validate sale": { EN: "Validate the sale", FR: "Valider la vente" },
+  "Validate": { EN: "Validate", FR: "Valider" },
+  "Your shop has no stock yet": { EN: "Your shop has no stock yet", FR: "Votre boutique n'a pas encore de stock" },
+  "No stock help": { EN: "The administrator must send articles to your shop. You then confirm them in Transfers.", FR: "L'administrateur doit envoyer des articles à votre boutique. Vous les confirmez ensuite dans Transferts." },
   "Install now": { EN: "Install", FR: "Installer" },
   "Later": { EN: "Later", FR: "Plus tard" },
   "Install Android 1": { EN: "Open this page in Chrome (not inside WhatsApp or Facebook).", FR: "Ouvrez cette page dans Chrome (pas dans WhatsApp ou Facebook)." },

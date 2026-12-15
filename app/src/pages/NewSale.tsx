@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { useNavigate } from "react-router";
 import { useLanguage } from "@/hooks/useLanguage";
 import { useAuth } from "@/hooks/useAuth";
 import { trpc } from "@/providers/trpc";
@@ -6,7 +7,7 @@ import { formatFCFA, LIVE_REFRESH_MS } from "@/lib/format";
 import { qtyAt, variantName, invoiceNo, PAYMENT_LABEL, type Product, type Variant } from "@/lib/catalog";
 import { printInvoice } from "@/components/Invoice";
 import {
-  Search, ShoppingCart, Plus, Minus, Trash2, Check, Package, X, ChevronLeft, ChevronRight, Palette, Receipt,
+  Search, ShoppingCart, Plus, Minus, Trash2, Check, Package, X, ChevronLeft, ChevronRight, Palette, Receipt, Truck,
 } from "lucide-react";
 
 interface CartItem {
@@ -37,6 +38,7 @@ const PAGE_SIZE = 40;
 export default function NewSale() {
   const { t } = useLanguage();
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [categoryId, setCategoryId] = useState<number | undefined>();
   const [page, setPage] = useState(1);
@@ -55,6 +57,13 @@ export default function NewSale() {
     { refetchInterval: LIVE_REFRESH_MS, placeholderData: (prev) => prev },
   );
   const utils = trpc.useUtils();
+
+  // Goods sent to this shop that nobody has confirmed yet: they cannot be sold until then.
+  const { data: incoming } = trpc.logistics.transfers.useQuery(
+    { page: 1, limit: 20, status: "IN_TRANSIT" },
+    { refetchInterval: LIVE_REFRESH_MS * 2 },
+  );
+  const toConfirm = incoming?.items.filter((x) => x.canReceive).length ?? 0;
 
   const createSale = trpc.sales.create.useMutation({
     onSuccess: (data) => {
@@ -113,15 +122,21 @@ export default function NewSale() {
     else if (vs.length > 1) setColorPicker(product);
   };
 
-  // A barcode scanner types the code then Enter: add that exact variant.
-  const onSearchEnter = () => {
-    const code = search.trim().toUpperCase();
-    if (!code || !products) return;
-    for (const p of products.items) {
-      const v = sellable(p).find((x) => x.sku.toUpperCase() === code || (x.barcode ?? "").toUpperCase() === code);
+  // A barcode scanner types the code then Enter, faster than the list refreshes:
+  // look the code up directly so the wrong article can never be added.
+  const onSearchEnter = async () => {
+    const code = search.trim();
+    if (!code || !user?.storeId) return;
+    const found = await utils.product.list
+      .fetch({ page: 1, limit: PAGE_SIZE, search: code, inStockAt: user.storeId }, { staleTime: 0 })
+      .catch(() => null);
+    if (!found) return;
+    const same = (x: string | null) => (x ?? "").toUpperCase() === code.toUpperCase();
+    for (const p of found.items) {
+      const v = sellable(p).find((x) => same(x.sku) || same(x.barcode));
       if (v) { addToCart(p, v); setSearch(""); return; }
     }
-    if (products.items.length === 1) onProductClick(products.items[0]);
+    if (found.items.length === 1) onProductClick(found.items[0]);
   };
 
   const updateQty = (key: string, delta: number) => {
@@ -161,7 +176,7 @@ export default function NewSale() {
         <ShoppingCart className="w-5 h-5 text-[#C8956C]" strokeWidth={1.5} />
         <h3 className="text-sm font-medium text-white">{t("Cart")}</h3>
         <span className="ml-auto text-xs text-white/40">{itemCount} {t("items")}</span>
-        <button onClick={() => setCartOpen(false)} className="lg:hidden ml-2 text-white/50" aria-label={t("Close")}>
+        <button onClick={() => setCartOpen(false)} className="md:hidden ml-2 p-1 text-white/50" aria-label={t("Close")}>
           <X className="w-5 h-5" />
         </button>
       </div>
@@ -182,12 +197,12 @@ export default function NewSale() {
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <button onClick={() => updateQty(item.key, -1)} className="w-8 h-8 flex items-center justify-center rounded-lg bg-white/[0.06] text-white/70 active:bg-white/[0.12]">
+                  <button onClick={() => updateQty(item.key, -1)} className="w-10 h-10 flex items-center justify-center rounded-lg bg-white/[0.06] text-white/70 active:bg-white/[0.12]">
                     <Minus className="w-3.5 h-3.5" />
                   </button>
                   <span className="text-sm text-white w-6 text-center tabular-nums">{item.quantity}</span>
                   <button onClick={() => updateQty(item.key, 1)} disabled={item.quantity >= item.maxStock}
-                    className="w-8 h-8 flex items-center justify-center rounded-lg bg-white/[0.06] text-white/70 active:bg-white/[0.12] disabled:opacity-30">
+                    className="w-10 h-10 flex items-center justify-center rounded-lg bg-white/[0.06] text-white/70 active:bg-white/[0.12] disabled:opacity-30">
                     <Plus className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -207,7 +222,7 @@ export default function NewSale() {
             <div className="grid grid-cols-3 gap-1.5 mb-2">
               {(["CASH", "MOBILE_MONEY", "CARD"] as const).map((pm) => (
                 <button key={pm} type="button" onClick={() => setPayment(pm)}
-                  className={`h-10 rounded-lg text-xs font-medium border ${payment === pm ? "bg-[#C8956C]/20 border-[#C8956C] text-white" : "border-white/[0.10] text-white/50"}`}>
+                  className={`h-12 rounded-lg text-xs font-medium border ${payment === pm ? "bg-[#C8956C]/20 border-[#C8956C] text-white" : "border-white/[0.10] text-white/50"}`}>
                   {t(PAYMENT_LABEL[pm])}
                 </button>
               ))}
@@ -225,16 +240,16 @@ export default function NewSale() {
             <button
               onClick={handleSell}
               disabled={createSale.isPending || cart.length === 0}
-              className="w-full h-12 bg-[#C8956C] hover:bg-[#B8855C] text-white font-medium rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+              className="w-full h-16 bg-emerald-600 hover:bg-emerald-500 text-white text-lg font-bold rounded-xl transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
             >
               {createSale.isPending ? (
                 <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
               ) : (
-                <><Check className="w-4 h-4" /> {t("Confirm sale")}</>
+                <><Check className="w-6 h-6" /> {t("Validate sale")}</>
               )}
             </button>
             {createSale.error && (
-              <p className="mt-2 text-xs text-red-400 text-center">{createSale.error.message}</p>
+              <p className="mt-2 text-sm text-red-400 text-center">{createSale.error.message}</p>
             )}
             <button onClick={() => setCart([])} className="w-full mt-2 text-xs text-white/30 hover:text-white/60 py-1">
               {t("Clear cart")}
@@ -246,9 +261,17 @@ export default function NewSale() {
   );
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_360px] gap-4 lg:gap-6">
       {/* ── Catalogue ─────────────────────────────────────────────────────── */}
-      <div className="lg:col-span-2 space-y-3">
+      <div className="space-y-3 min-w-0">
+        {toConfirm > 0 && (
+          <button onClick={() => navigate("/transfers")}
+            className="w-full flex items-center gap-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-left">
+            <Truck className="w-6 h-6 text-amber-400 shrink-0" />
+            <span className="flex-1 text-sm text-white">{toConfirm} {t("deliveries to confirm")}</span>
+            <span className="text-sm font-semibold text-amber-400">{t("Confirm")} →</span>
+          </button>
+        )}
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/30" />
           <input
@@ -257,7 +280,7 @@ export default function NewSale() {
             onKeyDown={(e) => { if (e.key === "Enter") onSearchEnter(); }}
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-            className="w-full h-11 pl-10 pr-4 bg-[#141414] border border-white/[0.08] rounded-lg text-sm text-white placeholder:text-white/25 focus:outline-none focus:border-[#C8956C]/30"
+            className="w-full h-12 pl-10 pr-4 bg-[#141414] border border-white/[0.08] rounded-lg text-sm text-white placeholder:text-white/25 focus:outline-none focus:border-[#C8956C]/30"
           />
         </div>
 
@@ -265,7 +288,7 @@ export default function NewSale() {
         <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-thin -mx-1 px-1">
           <button
             onClick={() => { setCategoryId(undefined); setPage(1); }}
-            className={`h-9 px-3.5 rounded-full text-xs font-medium whitespace-nowrap border transition-colors ${!categoryId ? "bg-[#C8956C] border-[#C8956C] text-white" : "bg-[#141414] border-white/[0.08] text-white/60"}`}
+            className={`h-11 px-5 rounded-full text-sm font-medium whitespace-nowrap border transition-colors ${!categoryId ? "bg-[#C8956C] border-[#C8956C] text-white" : "bg-[#141414] border-white/[0.08] text-white/60"}`}
           >
             {t("All")}
           </button>
@@ -273,16 +296,16 @@ export default function NewSale() {
             <button
               key={c.id}
               onClick={() => { setCategoryId(categoryId === c.id ? undefined : c.id); setPage(1); }}
-              className={`h-9 px-3.5 rounded-full text-xs font-medium whitespace-nowrap border transition-colors ${categoryId === c.id ? "bg-[#C8956C] border-[#C8956C] text-white" : "bg-[#141414] border-white/[0.08] text-white/60"}`}
+              className={`h-11 px-5 rounded-full text-sm font-medium whitespace-nowrap border transition-colors ${categoryId === c.id ? "bg-[#C8956C] border-[#C8956C] text-white" : "bg-[#141414] border-white/[0.08] text-white/60"}`}
             >
-              {t(c.name)} <span className="opacity-60">({c.productCount})</span>
+              {t(c.name)}
             </button>
           ))}
         </div>
 
         {/* Product grid */}
         {isLoading ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] xl:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3">
             {Array.from({ length: 8 }).map((_, i) => (
               <div key={i} className="bg-[#141414] border border-white/[0.06] rounded-xl overflow-hidden animate-pulse">
                 <div className="aspect-square bg-white/[0.04]" />
@@ -293,10 +316,15 @@ export default function NewSale() {
         ) : !products || products.items.length === 0 ? (
           <div className="flex flex-col items-center py-16 text-white/30">
             <Package className="w-12 h-12 mb-3" strokeWidth={1} />
-            <p className="text-sm">{t("No products found")}</p>
+            {search || categoryId ? <p className="text-sm">{t("No products found")}</p> : (
+              <div className="text-center max-w-xs space-y-1">
+                <p className="text-base text-white/70">{t("Your shop has no stock yet")}</p>
+                <p className="text-sm">{t("No stock help")}</p>
+              </div>
+            )}
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] xl:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3">
             {products.items.map((product) => {
               const qty = storeQty(product);
               const inCart = cart.filter((c) => c.productId === product.id).reduce((s, c) => s + c.quantity, 0);
@@ -307,7 +335,7 @@ export default function NewSale() {
                   onClick={() => !out && onProductClick(product)}
                   disabled={out}
                   className={`relative text-left rounded-xl overflow-hidden border transition-all active:scale-[0.98] ${
-                    inCart ? "bg-[#C8956C]/10 border-[#C8956C]/40" : "bg-[#141414] border-white/[0.06] hover:border-white/[0.15]"
+                    inCart ? "bg-[#C8956C]/10 border-[#C8956C] ring-1 ring-[#C8956C]" : "bg-[#141414] border-white/[0.06] hover:border-white/[0.15]"
                   } ${out ? "opacity-40 cursor-not-allowed" : ""}`}
                 >
                   <div className="aspect-square bg-[#0D0D0D] flex items-center justify-center overflow-hidden">
@@ -318,7 +346,7 @@ export default function NewSale() {
                     )}
                   </div>
                   {inCart > 0 && (
-                    <span className="absolute top-2 right-2 min-w-[24px] h-6 px-1.5 rounded-full bg-[#C8956C] text-white text-xs font-semibold flex items-center justify-center">
+                    <span className="absolute top-2 right-2 min-w-[32px] h-8 px-2 rounded-full bg-[#C8956C] text-white text-base font-bold shadow-lg flex items-center justify-center">
                       {inCart}
                     </span>
                   )}
@@ -330,7 +358,7 @@ export default function NewSale() {
                   <div className="p-2.5 sm:p-3">
                     <h4 className="text-sm text-white leading-snug line-clamp-2 min-h-[2.5rem]">{product.name}</h4>
                     <div className="flex items-center justify-between mt-1 gap-1">
-                      <span className="text-sm text-[#C8956C] font-semibold">{(() => { const ps = sellable(product).map((v) => v.price); const lo = Math.min(...ps); return ps.length && ps.some((p) => p !== ps[0]) ? `${t("from")} ${formatFCFA(lo)}` : formatFCFA(ps[0] ?? product.price); })()}</span>
+                      <span className="text-base text-[#C8956C] font-bold">{(() => { const ps = sellable(product).map((v) => v.price); const lo = Math.min(...ps); return ps.length && ps.some((p) => p !== ps[0]) ? `${t("from")} ${formatFCFA(lo)}` : formatFCFA(ps[0] ?? product.price); })()}</span>
                       <span className={`text-[11px] whitespace-nowrap ${out ? "text-red-400" : qty <= 5 ? "text-amber-400" : "text-white/40"}`}>
                         {out ? t("Out of Stock") : `${qty} ${t("left")}`}
                       </span>
@@ -358,7 +386,7 @@ export default function NewSale() {
       </div>
 
       {/* ── Cart: desktop column ─────────────────────────────────────────── */}
-      <div className="hidden lg:block">
+      <div className="hidden md:block">
         <div className="sticky top-0">{cartPanel}</div>
       </div>
 
@@ -366,16 +394,17 @@ export default function NewSale() {
       {cart.length > 0 && !cartOpen && (
         <button
           onClick={() => setCartOpen(true)}
-          className="lg:hidden fixed left-3 right-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-30 h-14 rounded-xl bg-[#C8956C] text-white shadow-xl shadow-black/50 flex items-center px-4 gap-3"
+          className="md:hidden fixed left-3 right-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-30 h-14 rounded-xl bg-[#C8956C] text-white shadow-xl shadow-black/50 flex items-center px-4 gap-3"
         >
           <ShoppingCart className="w-5 h-5" />
           <span className="text-sm font-medium">{itemCount} {t("items")}</span>
-          <span className="ml-auto text-base font-semibold tabular-nums">{formatFCFA(total)}</span>
+          <span className="ml-auto text-base font-bold tabular-nums">{formatFCFA(total)}</span>
+          <span className="text-sm font-bold">{t("Validate")} →</span>
         </button>
       )}
       {cartOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex flex-col justify-end bg-black/60" onClick={() => setCartOpen(false)}>
-          <div className="p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]" onClick={(e) => e.stopPropagation()}>
+        <div className="md:hidden fixed inset-0 z-50 flex flex-col justify-end bg-black/60" onClick={() => setCartOpen(false)}>
+          <div className="p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-h-[95dvh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             {cartPanel}
           </div>
         </div>
@@ -404,7 +433,7 @@ export default function NewSale() {
                     key={v.id}
                     disabled={disabled}
                     onClick={() => { addToCart(colorPicker, v); setColorPicker(null); }}
-                    className="flex items-center gap-2.5 p-3 rounded-xl border border-white/[0.08] bg-[#0D0D0D] text-left disabled:opacity-35 active:scale-[0.98] hover:border-[#C8956C]/40"
+                    className="flex items-center gap-2.5 p-3 min-h-[72px] rounded-xl border border-white/[0.08] bg-[#0D0D0D] text-left disabled:opacity-35 active:scale-[0.98] hover:border-[#C8956C]/40"
                   >
                     {v.colorHex ? <span className="w-6 h-6 rounded-full ring-1 ring-white/20 flex-shrink-0" style={{ backgroundColor: v.colorHex }} /> : <span className="w-6 h-6 rounded-full bg-white/[0.06] flex-shrink-0" />}
                     <span className="flex-1 min-w-0">
